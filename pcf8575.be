@@ -5,12 +5,19 @@
  - May 30 2023 - v1 Initial Release
  - June 1 2023 - v1.1 Added Rule Support on Data Change
  - June 2 2023 - v1.2 Added Result for Separate Ports P0-P7 and P10-P17
- - June 3 2023 - v1.3 Bugfixes for stupid bug on last Refactor (it's not C...) 
+ - June 3 2023 - v1.3 Bugfixes for stupid bug on last Refactor (it's not C...)
                       Reverted to old bitmask change detection code
-                      Added on(port) and off(port) 
+                      Added on(port) and off(port)
                       i2c address new set on init() constructor
                       Added toggle(port)
- - June 4 2023 - v1.4 2nd Refactor on bitmask change detection code 
+ - June 4 2023 - v1.4 2nd Refactor on bitmask change detection code
+ - Nov 2025    - v1.5 Critical bug fixes:
+                      Fixed operator precedence in change detection (lines 56, 62)
+                      Added nil checks to on()/off()/toggle() methods
+                      Added port range validation (0-7, 10-17)
+                      Fixed state desynchronization - self.value now updates after writes
+                      Fixed first-read initialization to avoid false triggers
+                      Fixed inconsistent indentation (tabs/spaces)
  -#
 
 
@@ -44,23 +51,25 @@
     self.value = ((r & 0xFF00)>>8) | ((r & 0x00FF)<<8)
 
     if self.value != self.lastvalue
-      
-      if self.lastvalue == nil 
-        self.lastvalue = 0xFFFF-self.value 
+
+      #- initialize lastvalue on first read to avoid false triggers -#
+      if self.lastvalue == nil
+        self.lastvalue = self.value
+        return self.value  #- exit without triggering rules on first read -#
       end
 
       import string
       var msg = string.format("{\"PCF8575\":{\"value\":%i",self.value)
       
       for n:0..7
-        if (self.value & 0x01<<n != self.lastvalue & 0x01<<n) 
-          msg=msg+string.format(", \"P%i\":%i", n,(self.value & 0x01<<n)>>n) 
+        if ((self.value & (0x01<<n)) != (self.lastvalue & (0x01<<n)))
+          msg=msg+string.format(", \"P%i\":%i", n,(self.value & 0x01<<n)>>n)
         end
       end
 
       for n:8..15
-        if (self.value & 0x01<<n != self.lastvalue & 0x01<<n) 
-          msg=msg+string.format(", \"P%i\":%i", n+2,(self.value & 0x01<<n)>>n) 
+        if ((self.value & (0x01<<n)) != (self.lastvalue & (0x01<<n)))
+          msg=msg+string.format(", \"P%i\":%i", n+2,(self.value & 0x01<<n)>>n)
         end
       end
 
@@ -77,79 +86,95 @@
   end
 
   def write(bitmask)
-	  
-    
-    
+    var original_bitmask = bitmask
     bitmask = 0xFFFF-bitmask
-	  
-	  self.wire._begin_transmission(self.i2cAddress)
-	  self.wire._write(bitmask & 0x00FF) 
-	  self.wire._write(bitmask >> 8)
-	  self.wire._end_transmission()
 
-    return 0xFFFF-bitmask
+    self.wire._begin_transmission(self.i2cAddress)
+    self.wire._write(bitmask & 0x00FF)
+    self.wire._write(bitmask >> 8)
+    self.wire._end_transmission()
+
+    #- update cached value to keep in sync with hardware -#
+    self.value = original_bitmask
+
+    return original_bitmask
 
   end
 
 
   def off(port) #- PCF8575 port from 0-7 and 10-17. -#
+    if self.value == nil return nil end  #- exit if value not initialized -#
 
+    #- validate port range -#
+    if port < 0 || (port > 7 && port < 10) || port > 17 return nil end
 
     if port >= 8 port = port-2 end
 
     var setbit = 0x01 << port
-    
+
     var bitmask = self.value & (~setbit)
-   
-	  bitmask = 0xFFFF-bitmask
-	  
-	  self.wire._begin_transmission(self.i2cAddress)
-	  self.wire._write(bitmask & 0x00FF) 
-	  self.wire._write(bitmask >> 8)
-	  self.wire._end_transmission()
-	  #- self.wire.write(self.i2c,0x00,65535-newvalue) -#
-    return 0xFFFF-bitmask
+    var inverted_bitmask = 0xFFFF-bitmask
+
+    self.wire._begin_transmission(self.i2cAddress)
+    self.wire._write(inverted_bitmask & 0x00FF)
+    self.wire._write(inverted_bitmask >> 8)
+    self.wire._end_transmission()
+
+    #- update cached value to keep in sync with hardware -#
+    self.value = bitmask
+
+    return bitmask
 
   end
 
 
   def on(port) #- PCF8575 port from 0-7 and 10-17.  -#
+    if self.value == nil return nil end  #- exit if value not initialized -#
 
+    #- validate port range -#
+    if port < 0 || (port > 7 && port < 10) || port > 17 return nil end
 
     if port >= 8 port = port-2 end
 
     var setbit = 0x01 << port
     var bitmask = self.value | setbit
-    
-	  bitmask = 0xFFFF-bitmask
-	  
-	  self.wire._begin_transmission(self.i2cAddress)
-	  self.wire._write(bitmask & 0x00FF) 
-	  self.wire._write(bitmask >> 8)
-	  self.wire._end_transmission()
-	  #- self.wire.write(self.i2c,0x00,65535-newvalue) -#
-    return 0xFFFF-bitmask
+    var inverted_bitmask = 0xFFFF-bitmask
+
+    self.wire._begin_transmission(self.i2cAddress)
+    self.wire._write(inverted_bitmask & 0x00FF)
+    self.wire._write(inverted_bitmask >> 8)
+    self.wire._end_transmission()
+
+    #- update cached value to keep in sync with hardware -#
+    self.value = bitmask
+
+    return bitmask
 
   end
 
 
 
   def toggle(port) #- PCF8575 port from 0-7 and 10-17.  -#
+    if self.value == nil return nil end  #- exit if value not initialized -#
 
+    #- validate port range -#
+    if port < 0 || (port > 7 && port < 10) || port > 17 return nil end
 
     if port >= 8 port = port-2 end
 
     var setbit = 0x01 << port
     var bitmask = self.value ^ setbit
-    
-	  bitmask = 0xFFFF-bitmask
-	  
-	  self.wire._begin_transmission(self.i2cAddress)
-	  self.wire._write(bitmask & 0x00FF) 
-	  self.wire._write(bitmask >> 8)
-	  self.wire._end_transmission()
-	  #- self.wire.write(self.i2c,0x00,65535-newvalue) -#
-    return 0xFFFF-bitmask
+    var inverted_bitmask = 0xFFFF-bitmask
+
+    self.wire._begin_transmission(self.i2cAddress)
+    self.wire._write(inverted_bitmask & 0x00FF)
+    self.wire._write(inverted_bitmask >> 8)
+    self.wire._end_transmission()
+
+    #- update cached value to keep in sync with hardware -#
+    self.value = bitmask
+
+    return bitmask
 
   end
 
