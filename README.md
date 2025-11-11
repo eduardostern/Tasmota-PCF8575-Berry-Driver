@@ -20,7 +20,7 @@ Functions:
 **pcf8575.toggle(port)** - Toggle port state
 
 
-When the driver detects a change on any of the PCF8575 ports, it triggers the rule system with **value** as a 16bit bitmask with all the ports and **P0-P7** and **P10-P17** as 0 or 1 when they have their stated changed.:
+When the driver detects a change on any of the PCF8575 ports, it triggers the rule system with **value** as a 16bit bitmask with all the ports and **P0-P7** and **P10-P17** as 0 or 1 when they have their state changed.:
 
     tele/tasmota_X/RESULT = {"PCF8575":{"value":0, "P0":0, "P1":0, "P2":0, "P3":0, "P4":0, "P5":0, "P6":0, "P7":0, "P10":0, "P11":0, "P12":0, "P13":0, "P14":0, "P15":0, "P16":0, "P17":0}}
 
